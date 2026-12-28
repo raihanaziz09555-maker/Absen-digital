@@ -1,0 +1,82 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function me() { return get(/databases/$(database)/documents/users/$(request.auth.uid)).data; }
+    function myRole() { return signedIn() ? me().role : null; }
+    function isAdmin() { return myRole() == 'admin'; }
+    function isKepala() { return myRole() == 'kepala'; }
+    function isGuru() { return myRole() == 'guru'; }
+    function isStaff() { return isAdmin() || isKepala() || isGuru(); } // boleh baca rekap
+    function isOwnerSiswa(siswaId) {
+      return signedIn() && (
+        (myRole() == 'siswa' && me().siswaId == siswaId) ||
+        (myRole() == 'wali'  && me().siswaId == siswaId)
+      );
+    }
+
+    // Profil akun: hanya pemilik & admin yang boleh baca/tulis
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow write: if isAdmin();
+    }
+
+    // Pengaturan aplikasi: semua yang login boleh baca, hanya admin boleh ubah
+    match /settings/{docId} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // Data induk siswa & guru
+    match /siswa/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+    match /guru/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // Jadwal pelajaran: semua boleh baca, hanya admin ubah
+    match /jadwal/{id} {
+      allow read: if signedIn();
+      allow write: if isAdmin();
+    }
+
+    // Absensi siswa: staff boleh kelola; siswa/wali hanya baca data miliknya sendiri
+    match /absensi/{id} {
+      allow read: if isStaff() || (signedIn() && isOwnerSiswa(resource.data.siswaId));
+      allow create, update: if isAdmin() || isGuru();
+      allow delete: if isAdmin();
+    }
+
+    // Absensi guru: guru hanya boleh menulis dokumen miliknya sendiri
+    match /absensiGuru/{id} {
+      allow read: if isAdmin() || isKepala() || (isGuru() && resource.data.guruId == request.auth.uid);
+      allow create, update: if isGuru() && request.resource.data.guruId == request.auth.uid;
+      allow delete: if isAdmin();
+    }
+
+    // Nilai
+    match /nilai/{id} {
+      allow read: if isStaff() || (signedIn() && isOwnerSiswa(resource.data.siswaId));
+      allow create, update: if isAdmin() || isGuru();
+      allow delete: if isAdmin();
+    }
+
+    // Pelanggaran
+    match /pelanggaran/{id} {
+      allow read: if isStaff() || (signedIn() && isOwnerSiswa(resource.data.siswaId));
+      allow create, update: if isAdmin() || isGuru();
+      allow delete: if isAdmin();
+    }
+
+    // Pembayaran
+    match /pembayaran/{id} {
+      allow read: if isStaff() || (signedIn() && isOwnerSiswa(resource.data.siswaId));
+      allow create, update: if isAdmin() || isGuru();
+      allow delete: if isAdmin();
+    }
+  }
+}
